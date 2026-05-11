@@ -1,21 +1,21 @@
 import { generateText } from "ai";
-import { openai } from "@ai-sdk/openai";
+import { createOpenAI } from "@ai-sdk/openai";
 import { SYSTEM_PROMPT } from "./system/prompt.js";
-
-// در نسخه جدید، از این تایپ استفاده می‌کنیم:
 import type { LanguageModelV2Prompt } from "@ai-sdk/provider";
 
-// هر پیام در واقع یک عضو از این آرایه پروتکل V2 است
-type Message = LanguageModelV2Prompt[number];
+const groq = createOpenAI({
+  baseURL: "https://api.groq.com/openai/v1",
+  apiKey: process.env.GROQ_API_KEY,
+});
 
-export async function runAgent(userMessage: string, history: Message[] = []) {
+export async function runAgent(userMessage: string, history: any[] = []) {
   const result = await generateText({
-    model: openai("gpt-4o"),
+    model: groq("llama-3.3-70b-versatile"),
     system: SYSTEM_PROMPT,
     messages: [
       ...history,
       { role: "user", content: userMessage },
-    ] as LanguageModelV2Prompt, // تایپ دقیق برای نسخه جدید
+    ] as LanguageModelV2Prompt,
   });
 
   return result.text;

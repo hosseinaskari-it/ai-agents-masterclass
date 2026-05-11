@@ -11,6 +11,7 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@ai-sdk/google": "^3.0.71",
     "@ai-sdk/openai": "^3.0.63",
     "ai": "^6.0.177",
     "dotenv": "^17.4.2",
