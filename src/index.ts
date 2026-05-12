@@ -4,14 +4,10 @@ import { runAgent } from "./agent/run.js";
 async function main() {
   try {
     const response = await runAgent(
-      "Hello! If you can see this, it means everything is working correctly.",
+      "Get the current time and tell me what it is. You MUST use your tool for this",
     );
 
     console.log("AI Response:", response);
-    console.log(
-      "Checking API Key:",
-      process.env.OPENAI_API_KEY?.slice(0, 10) + "...",
-    );
   } catch (error) {
     console.error("errors", error);
   }
