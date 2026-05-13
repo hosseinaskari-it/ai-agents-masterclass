@@ -1,5 +1,5 @@
 import { getDateTime } from "./dateTime.js";
 
-export const tools = {
+export const allTools = {
   getDateTime: getDateTime as any,
 };

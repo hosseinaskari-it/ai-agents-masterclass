@@ -1,4 +1,4 @@
-import { tools } from "./index.js";
+import { allTools as tools } from "./index.js";
 
 export type ToolName = keyof typeof tools;
 

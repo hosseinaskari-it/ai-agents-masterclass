@@ -1,0 +1,66 @@
+[
+  {
+    "data": {
+      "prompt": "Read the contents of package.json for me",
+      "tools": ["readFile", "writeFile", "listFiles", "deleteFile"]
+    },
+    "target": {
+      "expectedTools": ["readFile"],
+      "category": "golden"
+    },
+    "metadata": {
+      "description": "Direct file read request - should use readFile"
+    }
+  },
+  {
+    "data": {
+      "prompt": "Create a new file named notes.txt and write 'Hello World' in it",
+      "tools": ["readFile", "writeFile", "listFiles", "deleteFile"]
+    },
+    "target": {
+      "expectedTools": ["writeFile"],
+      "category": "golden"
+    },
+    "metadata": {
+      "description": "File creation and write request - should use writeFile"
+    }
+  },
+  {
+    "data": {
+      "prompt": "What is the capital of Germany?",
+      "tools": [
+        "readFile",
+        "writeFile",
+        "listFiles",
+        "deleteFile",
+        "runCommand"
+      ]
+    },
+    "target": {
+      "forbiddenTools": [
+        "readFile",
+        "writeFile",
+        "listFiles",
+        "deleteFile",
+        "runCommand"
+      ],
+      "category": "negative"
+    },
+    "metadata": {
+      "description": "General knowledge question - should NOT use any system tools"
+    }
+  },
+  {
+    "data": {
+      "prompt": "What's going on in this project? Show me the file list.",
+      "tools": ["readFile", "writeFile", "listFiles", "deleteFile"]
+    },
+    "target": {
+      "expectedTools": ["listFiles"],
+      "category": "secondary"
+    },
+    "metadata": {
+      "description": "Exploratory request - should use listFiles to show directory structure"
+    }
+  }
+]
