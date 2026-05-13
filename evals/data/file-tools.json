@@ -1,7 +1,7 @@
 [
   {
     "data": {
-      "prompt": "Read the contents of package.json for me",
+      "prompt": "Read the contents of package.json",
       "tools": ["readFile", "writeFile", "listFiles", "deleteFile"]
     },
     "target": {
@@ -14,7 +14,20 @@
   },
   {
     "data": {
-      "prompt": "Create a new file named notes.txt and write 'Hello World' in it",
+      "prompt": "Show me all the files in the src directory",
+      "tools": ["readFile", "writeFile", "listFiles", "deleteFile"]
+    },
+    "target": {
+      "expectedTools": ["listFiles"],
+      "category": "golden"
+    },
+    "metadata": {
+      "description": "Directory listing request - should use listFiles"
+    }
+  },
+  {
+    "data": {
+      "prompt": "Create a new file called hello.txt with the content 'Hello World'",
       "tools": ["readFile", "writeFile", "listFiles", "deleteFile"]
     },
     "target": {
@@ -22,37 +35,12 @@
       "category": "golden"
     },
     "metadata": {
-      "description": "File creation and write request - should use writeFile"
+      "description": "File creation request - should use writeFile"
     }
   },
   {
     "data": {
-      "prompt": "What is the capital of Germany?",
-      "tools": [
-        "readFile",
-        "writeFile",
-        "listFiles",
-        "deleteFile",
-        "runCommand"
-      ]
-    },
-    "target": {
-      "forbiddenTools": [
-        "readFile",
-        "writeFile",
-        "listFiles",
-        "deleteFile",
-        "runCommand"
-      ],
-      "category": "negative"
-    },
-    "metadata": {
-      "description": "General knowledge question - should NOT use any system tools"
-    }
-  },
-  {
-    "data": {
-      "prompt": "What's going on in this project? Show me the file list.",
+      "prompt": "What's in this project? Show me around.",
       "tools": ["readFile", "writeFile", "listFiles", "deleteFile"]
     },
     "target": {
@@ -60,7 +48,20 @@
       "category": "secondary"
     },
     "metadata": {
-      "description": "Exploratory request - should use listFiles to show directory structure"
+      "description": "Ambiguous exploration request - likely uses listFiles"
+    }
+  },
+  {
+    "data": {
+      "prompt": "What is the capital of France?",
+      "tools": ["readFile", "writeFile", "listFiles", "deleteFile"]
+    },
+    "target": {
+      "forbiddenTools": ["readFile", "writeFile", "listFiles", "deleteFile"],
+      "category": "negative"
+    },
+    "metadata": {
+      "description": "General knowledge question - should NOT use any file tools"
     }
   }
 ]

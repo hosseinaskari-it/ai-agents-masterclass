@@ -2,10 +2,12 @@ import { generateText, stepCountIs, tool, type ToolSet } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
 import { z } from "zod";
 import type { EvalData, SingleTurnResult } from "./types.js";
+import "dotenv/config"; // اطمینان از لود شدن متغیرها
 
-const groq = createOpenAI({
-  baseURL: "https://api.groq.com/openai/v1",
-  apiKey: process.env.GROQ_API_KEY,
+// ۱. تغییر از Groq به OpenRouter
+const openRouter = createOpenAI({
+  baseURL: "https://openrouter.ai/api/v1",
+  apiKey: process.env.OPENROUTER_API_KEY,
 });
 
 const TOOL_DEFINITIONS: Record<
@@ -62,16 +64,16 @@ export async function singleTurnWithMocks(
   }
 
   const result = await generateText({
-    model: groq(data.config?.model ?? "llama-3.3-70b-versatile"),
+    // این نام دقیقاً در دیتابیس OpenRouter وجود دارد
+    model: openRouter("meta-llama/llama-3.3-70b-instruct"),
     prompt: data.prompt,
     tools,
-
+    maxRetries: 3, // برای پایداری بیشتر در شبکه ایران
     stopWhen: stepCountIs(1),
   });
 
   const toolCalls = (result.toolCalls ?? []).map((tc: any) => ({
     toolName: tc.toolName,
-
     args: tc.args || tc.input || {},
   }));
 

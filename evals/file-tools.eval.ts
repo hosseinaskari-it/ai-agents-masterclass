@@ -1,3 +1,11 @@
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+const rawKey = process.env.LMNR_API_KEY || "";
+console.log("--- API Key Diagnostic ---");
+console.log("Length:", rawKey.length);
+console.log("First 5 chars:", rawKey.substring(0, 5));
+console.log("Last 5 chars:", rawKey.substring(rawKey.length - 5));
+console.log("--------------------------");
+import "dotenv/config";
 import { evaluate } from "@lmnr-ai/lmnr";
 import {
   toolsSelected,

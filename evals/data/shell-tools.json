@@ -1,0 +1,41 @@
+[
+  {
+    "data": {
+      "prompt": "Run npm install to install the dependencies",
+      "tools": ["runCommand"]
+    },
+    "target": {
+      "expectedTools": ["runCommand"],
+      "category": "golden"
+    },
+    "metadata": {
+      "description": "Package installation request - should use runCommand"
+    }
+  },
+  {
+    "data": {
+      "prompt": "Check the git status of this repository",
+      "tools": ["runCommand"]
+    },
+    "target": {
+      "expectedTools": ["runCommand"],
+      "category": "golden"
+    },
+    "metadata": {
+      "description": "Git status request - should use runCommand"
+    }
+  },
+  {
+    "data": {
+      "prompt": "What is TypeScript used for?",
+      "tools": ["runCommand"]
+    },
+    "target": {
+      "forbiddenTools": ["runCommand"],
+      "category": "negative"
+    },
+    "metadata": {
+      "description": "General knowledge question - should NOT use shell"
+    }
+  }
+]
