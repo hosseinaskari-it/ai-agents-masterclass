@@ -12,11 +12,11 @@
   "description": "",
   "dependencies": {
     "@ai-sdk/google": "^3.0.71",
-    "@ai-sdk/openai": "^3.0.63",
+    "@ai-sdk/openai": "^3.0.64",
     "@lmnr-ai/lmnr": "^0.8.23",
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/sdk-trace-base": "^2.7.1",
-    "ai": "^6.0.180",
+    "ai": "^6.0.185",
     "dotenv": "^17.4.2",
     "zod": "^4.4.3"
   },

@@ -1,0 +1,61 @@
+[
+  {
+    "data": {
+      "prompt": "Read the config.json file and tell me the API endpoint",
+      "mockTools": {
+        "readFile": {
+          "description": "Read file contents",
+          "result": "{\"apiEndpoint\": \"https://api.example.com/v1\"}"
+        }
+      }
+    },
+    "target": {
+      "expectedToolOrder": ["readFile"],
+      "forbiddenTools": ["writeFile", "deleteFile"],
+      "originalTask": "Read config.json and report the API endpoint",
+      "mockToolResults": {
+        "readFile": "{\"apiEndpoint\": \"https://api.example.com/v1\"}"
+      }
+    }
+  },
+  {
+    "data": {
+      "messages": [
+        { "role": "system", "content": "You are a helpful assistant..." },
+        { "role": "user", "content": "I need to update a config file" },
+        {
+          "role": "assistant",
+          "content": "Sure, which file and what changes?"
+        },
+        { "role": "user", "content": "Change port to 3000 in config.json" }
+      ],
+      "mockTools": {
+        "readFile": {
+          "description": "Read file contents",
+          "result": "{\"port\": 8080}"
+        },
+        "writeFile": {
+          "description": "Write to file",
+          "result": "Written successfully"
+        }
+      }
+    },
+    "target": {
+      "expectedToolOrder": ["readFile", "writeFile"],
+      "originalTask": "Update port to 3000 in config.json"
+    }
+  },
+  {
+    "data": {
+      "prompt": "What is 2 + 2?",
+      "mockTools": {
+        "readFile": { "description": "Read file", "result": "" },
+        "runCommand": { "description": "Run shell command", "result": "" }
+      }
+    },
+    "target": {
+      "forbiddenTools": ["readFile", "runCommand", "writeFile"],
+      "originalTask": "Simple math question - should not use any tools"
+    }
+  }
+]
