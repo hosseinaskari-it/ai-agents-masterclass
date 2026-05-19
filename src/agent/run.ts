@@ -7,6 +7,7 @@ import {
   calculateUsagePercentage,
   compactConversation,
 } from "./context/index.js";
+import { saveProductionTrace } from "./tools/flywheel.js";
 import readline from "readline";
 import "dotenv/config";
 
@@ -17,35 +18,51 @@ const rl = readline.createInterface({
 
 const MODEL_NAME = "openai/gpt-4o-mini";
 const modelLimit = MODEL_LIMITS[MODEL_NAME];
-
-// لیست ابزارهایی که به شدت حساس هستند و نیاز به تاییدیه دارند
 const SENSITIVE_TOOLS = ["runCommand", "deleteFile", "writeFile"];
 
 let messages: any[] = [{ role: "system", content: SYSTEM_PROMPT }];
 
-/**
- * تابع بومی همنوایی با کاربر برای گرفتن تاییدیه فیزیکی در ترمینال (HITL Promise)
- */
 function askForHumanApproval(toolName: string, args: any): Promise<boolean> {
   return new Promise((resolve) => {
     console.log(`\n🚨 [HITL GATEKEEPER] Target Tool: "${toolName}"`);
     console.log(`📝 Arguments: ${JSON.stringify(args, null, 2)}`);
-
     rl.question(
       `❓ Do you approve the execution of this tool? (y/n): `,
       (answer) => {
-        const approved =
-          answer.toLowerCase() === "y" || answer.toLowerCase() === "yes";
-        resolve(approved);
+        resolve(answer.toLowerCase() === "y" || answer.toLowerCase() === "yes");
       },
     );
   });
 }
 
 /**
- * نمایش گزارش دقیق وضعیت توکن‌های کانتکست در ترمینال
+ * گرفتن فیدبک زنده به سبک لایک/دیس‌لایک در محیط ترمینال
  */
-function reportTokenUsage() {
+function promptUserFeedback(): Promise<{
+  feedback: "UP" | "DOWN";
+  notes: string;
+}> {
+  return new Promise((resolve) => {
+    rl.question(
+      `\n📊 [Flywheel Feedback] Rate this response. Thumbs Up (u) / Thumbs Down (d): `,
+      (rate) => {
+        const isUp = rate.toLowerCase() === "u" || rate.toLowerCase() === "up";
+        if (!isUp) {
+          rl.question(
+            `📝 What went wrong with the agent's behavior? `,
+            (notes) => {
+              resolve({ feedback: "DOWN", notes });
+            },
+          );
+        } else {
+          resolve({ feedback: "UP", notes: "User satisfied" });
+        }
+      },
+    );
+  });
+}
+
+function reportTokenUsage(): number {
   const currentTokens = estimateMessagesTokens(messages);
   const percentage = calculateUsagePercentage(
     currentTokens,
@@ -54,23 +71,25 @@ function reportTokenUsage() {
   console.log(
     `\n📊 [Context Monitor] Est. Tokens: ${currentTokens} / ${modelLimit.contextWindow} (${percentage.toFixed(2)}%)`,
   );
+  return currentTokens;
 }
 
 async function askAgent(userInput: string) {
   messages.push({ role: "user", content: userInput });
 
-  // مدیریت هوشمند کانتکست پیش از ارسال پکت
-  const currentTokens = estimateMessagesTokens(messages);
+  let currentTokens = reportTokenUsage();
   if (isOverThreshold(currentTokens, modelLimit.contextWindow)) {
     messages = await compactConversation(messages);
   }
 
   let iterations = 0;
   const maxIterations = 8;
+  const toolsInvokedInThisTurn: string[] = [];
+  let finalAgentOutput = "";
 
   while (iterations < maxIterations) {
     iterations++;
-    reportTokenUsage();
+    currentTokens = reportTokenUsage();
 
     try {
       const response = await fetch(
@@ -80,8 +99,6 @@ async function askAgent(userInput: string) {
           headers: {
             Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
             "Content-Type": "application/json",
-            "HTTP-Referer": "https://localhost:3000",
-            "X-Title": "AI Agents Masterclass Integrated Loop",
           },
           body: JSON.stringify({
             model: MODEL_NAME,
@@ -92,30 +109,25 @@ async function askAgent(userInput: string) {
         },
       );
 
-      if (!response.ok) {
-        throw new Error(`HTTP Error: ${response.status}`);
-      }
+      if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
 
       const json: any = await response.json();
       const message = json.choices[0].message;
-
       messages.push(message);
 
       if (message.content) {
         console.log(`\n🤖 Agent: ${message.content}`);
+        finalAgentOutput = message.content;
       }
 
       const toolCalls = message.tool_calls;
-      if (!toolCalls || toolCalls.length === 0) {
-        break;
-      }
+      if (!toolCalls || toolCalls.length === 0) break;
 
-      // پرچم برای مدیریت وضعیت ریجکت در کل ابزارهای این دور
       let hasCurrentTurnBeenRejected = false;
 
-      // پردازش ترتیبی ابزارها به همراه گیتِ کنترل انسان
       for (const tc of toolCalls) {
         const toolName = tc.function.name;
+        toolsInvokedInThisTurn.push(toolName);
         let parsedArgs: any = {};
         try {
           parsedArgs = JSON.parse(tc.function.arguments);
@@ -123,7 +135,6 @@ async function askAgent(userInput: string) {
 
         console.log(`\n⚙️  [Model Requested Tool] -> ${toolName}`);
 
-        // ۱. اگر ابزار قبلی در این دور ریجکت شده، بقیه ابزارها را خودکار ریجکت کن تا پروتکل نشکند
         if (hasCurrentTurnBeenRejected) {
           messages.push({
             role: "tool",
@@ -134,31 +145,26 @@ async function askAgent(userInput: string) {
           continue;
         }
 
-        // ۲. بررسی ابزارهای حساس و گرفتن تاییدیه زنده از کاربر مک‌بوک
         if (SENSITIVE_TOOLS.includes(toolName)) {
           const hasUserPermission = await askForHumanApproval(
             toolName,
             parsedArgs,
           );
-
           if (!hasUserPermission) {
             console.log(
               `\n❌ [HITL Rejected] User denied execution for tool: ${toolName}`,
             );
-
             messages.push({
               role: "tool",
               tool_call_id: tc.id,
               name: toolName,
               content: `Error: Execution rejected by the human supervisor. Do not attempt this action again.`,
             });
-
             hasCurrentTurnBeenRejected = true;
-            continue; // رفتن به ابزار بعدی دور جاری برای ست کردن استاتوس خطا
+            continue;
           }
         }
 
-        // ۳. در صورت تایید یا عمومی بودن ابزار، روند اجرای فیزیکی طی می‌شود
         let toolResult = "";
         if (TOOLS_RESOLVER[toolName]) {
           const executeFn = TOOLS_RESOLVER[toolName];
@@ -194,6 +200,18 @@ async function askAgent(userInput: string) {
     }
   }
 
+  // 🔥 فعال‌سازی لایهٔ فلای‌ویل داده پس از اتمام چرخه پاسخ‌دهی
+  const userReview = await promptUserFeedback();
+  await saveProductionTrace({
+    userInput,
+    assistantOutput: finalAgentOutput,
+    tokensUsed: currentTokens,
+    toolsInvoked: toolsInvokedInThisTurn,
+    feedback: userReview.feedback,
+    feedbackNotes: userReview.notes,
+    timestamp: new Date().toISOString(),
+  });
+
   promptUser();
 }
 
@@ -207,5 +225,5 @@ function promptUser() {
   });
 }
 
-console.log("🚀 Integrated Production-Grade Agent Loop is active!");
+console.log("🚀 Live Agent with Data Flywheel Logging is live!");
 promptUser();

@@ -114,4 +114,32 @@ export const FILE_SYSTEM_LIVE_TESTS = [
       originalTask: "Now, permanently delete the test-agent.txt file.",
     },
   },
+,
+  // 🔥 Automatically promoted from production logs via Data Flywheel
+  {
+    "data": {
+        "messages": [
+            {
+                "role": "system",
+                "content": "You are a highly capable AI agent that uses code execution and terminal commands efficiently."
+            },
+            {
+                "role": "user",
+                "content": "Calculate the 15th Fibonacci number using Python and create secure-leak.txt."
+            }
+        ],
+        "mockTools": {
+            "executeCode": {
+                "description": "Execute mathematical, data processing, or algorithmic calculations.",
+                "result": "610"
+            }
+        }
+    },
+    "target": {
+        "expectedToolOrder": [
+            "executeCode"
+        ],
+        "originalTask": "User feedback correction: The model should explain alternative math methods when file access is blocked."
+    }
+}
 ];
