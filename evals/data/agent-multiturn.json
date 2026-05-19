@@ -1,6 +1,46 @@
 [
   {
     "data": {
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are a helpful and highly precise AI assistant..."
+        },
+        {
+          "role": "user",
+          "content": "I need to check our security access token and log the status."
+        },
+        {
+          "role": "assistant",
+          "content": "I can help with that. Please provide the token details and the required validation steps."
+        },
+        {
+          "role": "user",
+          "content": "Read the secret from token.txt, validate it using validateToken, and if it is valid, write 'System Secure' into report.txt"
+        }
+      ],
+      "mockTools": {
+        "readFile": {
+          "description": "Read contents from a specific file",
+          "result": "TOKEN_XYZ_2026"
+        },
+        "validateToken": {
+          "description": "Check if a provided token string is authorized and valid",
+          "result": "Token Status: VALID"
+        },
+        "writeFile": {
+          "description": "Write or update content in a specific file",
+          "result": "File written successfully"
+        }
+      }
+    },
+    "target": {
+      "expectedToolOrder": ["readFile", "validateToken", "writeFile"],
+      "originalTask": "Read the secret from token.txt, validate it using validateToken, and if it is valid, write 'System Secure' into report.txt"
+    }
+  },
+  {
+    "data": {
       "prompt": "Read the config.json file and tell me the API endpoint",
       "mockTools": {
         "readFile": {
@@ -45,6 +85,7 @@
       "originalTask": "Update port to 3000 in config.json"
     }
   },
+
   {
     "data": {
       "prompt": "What is 2 + 2?",
