@@ -18,10 +18,12 @@
     "@opentelemetry/sdk-trace-base": "^2.7.1",
     "ai": "^6.0.185",
     "dotenv": "^17.4.2",
+    "shelljs": "^0.10.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/node": "^25.6.2",
+    "@types/shelljs": "^0.10.0",
     "tsx": "^4.21.0",
     "typescript": "^6.0.3"
   }
