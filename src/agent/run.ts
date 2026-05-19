@@ -1,127 +1,120 @@
-import { streamText, type ModelMessage } from "ai";
-import { createOpenAI } from "@ai-sdk/openai";
-import { allTools as tools } from "./tools/index.js";
-import { executeTool } from "./executeTool.js";
+import { ALL_TOOLS_SCHEMA, TOOLS_RESOLVER } from "./tools/index.js";
 import { SYSTEM_PROMPT } from "./system/prompt.js";
-import type { AgentCallbacks, ToolCallInfo } from "../types.js";
+import readline from "readline";
 import "dotenv/config";
 
-const openRouter = createOpenAI({
-  baseURL: "https://openrouter.ai/api/v1",
-  apiKey: process.env.OPENROUTER_API_KEY,
+// راه اندازی اینترفیس خواندن ورودی از ترمینال مک
+const rl = readline.createInterface({
+  input: process.stdin,
+  output: process.stdout,
 });
 
-const MODEL_NAME = "google/gemini-2.0-flash-001";
-const MAX_ITERATIONS = 10;
+// کانتکست چت زنده ایجنت
+const messages: any[] = [{ role: "system", content: SYSTEM_PROMPT }];
 
-export async function runAgent(
-  userMessage: string,
-  conversationHistory: any[],
-  callbacks: AgentCallbacks,
-): Promise<any[]> {
-  let messages: any[] = [
-    { role: "system", content: SYSTEM_PROMPT },
-    ...conversationHistory,
-    { role: "user", content: userMessage },
-  ];
+async function askAgent(userInput: string) {
+  messages.push({ role: "user", content: userInput });
 
   let iterations = 0;
-  let fullResponse = "";
+  const maxIterations = 8;
 
-  console.log("\n🚀 [Agent Started] Loop is ready to process the request.");
-
-  while (iterations < MAX_ITERATIONS) {
+  while (iterations < maxIterations) {
     iterations++;
 
-    // 🔴 لاگ شروع دور جدید حلقه
-    console.log(
-      `\n🔄 --- [LOOP TURN ${iterations}] --- Sending prompt history to LLM...`,
-    );
-    console.log(`📊 Current history size: ${messages.length} messages.`);
+    try {
+      // ارسال مستقیم پکت استاندارد به OpenRouter Gateway
+      const response = await fetch(
+        "https://openrouter.ai/api/v1/chat/completions",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://localhost:3000",
+            "X-Title": "AI Agents Masterclass Real FS",
+          },
+          body: JSON.stringify({
+            model: "openai/gpt-4o-mini",
+            messages: messages,
+            tools: ALL_TOOLS_SCHEMA, // استفاده از اسکیمای جدید
+            tool_choice: "auto",
+          }),
+        },
+      );
 
-    const result = streamText({
-      model: openRouter(MODEL_NAME),
-      messages,
-      tools: tools as any,
-    });
-
-    const toolCalls: ToolCallInfo[] = [];
-    let currentText = "";
-
-    for await (const chunk of result.fullStream) {
-      if (chunk.type === "text-delta") {
-        currentText += chunk.text;
-        callbacks.onToken(chunk.text);
+      if (!response.ok) {
+        throw new Error(`HTTP Error: ${response.status}`);
       }
 
-      if (chunk.type === "tool-call") {
-        const chunkAny = chunk as any;
-        const toolArgs = chunkAny.input || chunkAny.args || {};
+      const json: any = await response.json();
+      const message = json.choices[0].message;
 
-        // 🟡 لاگ به محض اینکه مدل تصمیم می‌گیرد ابزاری را صدا بزند
+      // ذخیره پاسخ دستیار در کانتکست
+      messages.push(message);
+
+      // اگر مدل پاسخ متنی داشت، چاپش می‌کنیم
+      if (message.content) {
+        console.log(`\n🤖 Agent: ${message.content}`);
+      }
+
+      // بررسی درخواست اجرای ابزار واقعی از سمت مدل
+      const toolCalls = message.tool_calls;
+      if (!toolCalls || toolCalls.length === 0) {
+        break; // اگر ابزاری نخواست، لوپ متوقف شده و منتظر پیام بعدی کاربر می‌ماند
+      }
+
+      // اجرای دانه به دانه ابزارهای واقعی روی هارد دیسک
+      for (const tc of toolCalls) {
+        const toolName = tc.function.name;
+        let parsedArgs = {};
+        try {
+          parsedArgs = JSON.parse(tc.function.arguments);
+        } catch (e) {}
+
         console.log(
-          `\n🤖 [LLM Request] Model wants to call tool: "${chunk.toolName}"`,
+          `\n⚙️  [Executing Real Tool] -> ${toolName}(${JSON.stringify(parsedArgs)})`,
         );
 
-        toolCalls.push({
-          toolCallId: chunk.toolCallId,
-          toolName: chunk.toolName,
-          args: toolArgs as Record<string, unknown>,
+        // پیدا کردن تابع فیزیکی متناظر و اجرای آن روی دیسک
+        const executeFn = TOOLS_RESOLVER[toolName];
+        let toolResult = "";
+
+        if (executeFn) {
+          toolResult = await executeFn(parsedArgs);
+        } else {
+          toolResult = `Error: Tool ${toolName} is not registered in resolver.`;
+        }
+
+        console.log(`📥 [Tool Output]: ${toolResult}`);
+
+        // بازگرداندن نتیجه فیزیکی هارد دیسک به کانتکست مدل برای دور بعدی
+        messages.push({
+          role: "tool",
+          tool_call_id: tc.id,
+          name: toolName,
+          content: toolResult,
         });
-        callbacks.onToolCallStart(chunk.toolName, toolArgs);
       }
-    }
-
-    fullResponse += currentText;
-
-    const finishReason = await result.finishReason;
-    const responseMessages = await result.response;
-
-    // 🔵 لاگ وضعیت پایان پاسخ مدل
-    console.log(`\n🏁 [LLM Response Finished] Reason: "${finishReason}"`);
-
-    if (finishReason !== "tool-calls" || toolCalls.length === 0) {
-      console.log("🛑 No more tools requested. Breaking the agent loop.");
-      messages.push(...responseMessages.messages);
+    } catch (error: any) {
+      console.error("\n❌ Loop Execution Error:", error.message);
       break;
-    }
-
-    // اضافه کردن پیام مدل که حاوی درخواست ابزار بود به آرایه پیام‌ها
-    messages.push(...responseMessages.messages);
-
-    // اجرای ابزارها
-    for (const tc of toolCalls) {
-      console.log(
-        `\n⚙️ [Executing Tool] Running "${tc.toolName}" with arguments:`,
-        JSON.stringify(tc.args),
-      );
-
-      const toolResult = await executeTool(tc.toolName, tc.args);
-
-      console.log(
-        `🟩 [Tool Output Received] Result from "${tc.toolName}":`,
-        toolResult,
-      );
-
-      callbacks.onToolCallEnd(tc.toolName, toolResult);
-
-      // قرار دادن خروجی ابزار در پیام‌ها برای دور بعدی حلقه
-      messages.push({
-        role: "tool",
-        content: [
-          {
-            type: "tool-result",
-            toolCallId: tc.toolCallId,
-            toolName: tc.toolName,
-            output: { type: "text", value: toolResult },
-          },
-        ],
-      });
-      console.log(`📥 Added tool result to message history for the next turn.`);
     }
   }
 
-  console.log("\n🏁 [Agent Finished] Returning final message history.\n");
-  callbacks.onComplete(fullResponse);
-  return messages;
+  // فرخوان دور بعدی گفتگو در ترمینال
+  promptUser();
 }
+
+function promptUser() {
+  rl.question("\n👤 You: ", (input) => {
+    if (input.toLowerCase() === "exit") {
+      rl.close();
+      return;
+    }
+    askAgent(input);
+  });
+}
+
+// استارت چت زنده
+console.log("🚀 Real File-System Agent is live! Type 'exit' to quit.");
+promptUser();
