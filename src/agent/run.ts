@@ -18,8 +18,29 @@ const rl = readline.createInterface({
 const MODEL_NAME = "openai/gpt-4o-mini";
 const modelLimit = MODEL_LIMITS[MODEL_NAME];
 
-// شروع کانتکست پیام‌ها
+// لیست ابزارهایی که به شدت حساس هستند و نیاز به تاییدیه دارند
+const SENSITIVE_TOOLS = ["runCommand", "deleteFile", "writeFile"];
+
 let messages: any[] = [{ role: "system", content: SYSTEM_PROMPT }];
+
+/**
+ * تابع بومی همنوایی با کاربر برای گرفتن تاییدیه فیزیکی در ترمینال (HITL Promise)
+ */
+function askForHumanApproval(toolName: string, args: any): Promise<boolean> {
+  return new Promise((resolve) => {
+    console.log(`\n🚨 [HITL GATEKEEPER] Target Tool: "${toolName}"`);
+    console.log(`📝 Arguments: ${JSON.stringify(args, null, 2)}`);
+
+    rl.question(
+      `❓ Do you approve the execution of this tool? (y/n): `,
+      (answer) => {
+        const approved =
+          answer.toLowerCase() === "y" || answer.toLowerCase() === "yes";
+        resolve(approved);
+      },
+    );
+  });
+}
 
 /**
  * نمایش گزارش دقیق وضعیت توکن‌های کانتکست در ترمینال
@@ -30,7 +51,6 @@ function reportTokenUsage() {
     currentTokens,
     modelLimit.contextWindow,
   );
-
   console.log(
     `\n📊 [Context Monitor] Est. Tokens: ${currentTokens} / ${modelLimit.contextWindow} (${percentage.toFixed(2)}%)`,
   );
@@ -39,10 +59,9 @@ function reportTokenUsage() {
 async function askAgent(userInput: string) {
   messages.push({ role: "user", content: userInput });
 
-  // 🔥 گام اصلی مدیریت کانتکست: چک کردن حد آستانه قبل از ارسال درخواست
+  // مدیریت هوشمند کانتکست پیش از ارسال پکت
   const currentTokens = estimateMessagesTokens(messages);
   if (isOverThreshold(currentTokens, modelLimit.contextWindow)) {
-    // بازآرایی آرایه پیام‌ها با کانتکست فشرده شده
     messages = await compactConversation(messages);
   }
 
@@ -62,7 +81,7 @@ async function askAgent(userInput: string) {
             Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
             "Content-Type": "application/json",
             "HTTP-Referer": "https://localhost:3000",
-            "X-Title": "AI Agents Masterclass Context & Search",
+            "X-Title": "AI Agents Masterclass Integrated Loop",
           },
           body: JSON.stringify({
             model: MODEL_NAME,
@@ -91,6 +110,10 @@ async function askAgent(userInput: string) {
         break;
       }
 
+      // پرچم برای مدیریت وضعیت ریجکت در کل ابزارهای این دور
+      let hasCurrentTurnBeenRejected = false;
+
+      // پردازش ترتیبی ابزارها به همراه گیتِ کنترل انسان
       for (const tc of toolCalls) {
         const toolName = tc.function.name;
         let parsedArgs: any = {};
@@ -98,18 +121,49 @@ async function askAgent(userInput: string) {
           parsedArgs = JSON.parse(tc.function.arguments);
         } catch (e) {}
 
-        console.log(
-          `\n⚙️  [Tool Call Request] -> ${toolName}(${JSON.stringify(parsedArgs)})`,
-        );
+        console.log(`\n⚙️  [Model Requested Tool] -> ${toolName}`);
 
+        // ۱. اگر ابزار قبلی در این دور ریجکت شده، بقیه ابزارها را خودکار ریجکت کن تا پروتکل نشکند
+        if (hasCurrentTurnBeenRejected) {
+          messages.push({
+            role: "tool",
+            tool_call_id: tc.id,
+            name: toolName,
+            content: `Error: Skipped because a previous dependent action was rejected by the supervisor.`,
+          });
+          continue;
+        }
+
+        // ۲. بررسی ابزارهای حساس و گرفتن تاییدیه زنده از کاربر مک‌بوک
+        if (SENSITIVE_TOOLS.includes(toolName)) {
+          const hasUserPermission = await askForHumanApproval(
+            toolName,
+            parsedArgs,
+          );
+
+          if (!hasUserPermission) {
+            console.log(
+              `\n❌ [HITL Rejected] User denied execution for tool: ${toolName}`,
+            );
+
+            messages.push({
+              role: "tool",
+              tool_call_id: tc.id,
+              name: toolName,
+              content: `Error: Execution rejected by the human supervisor. Do not attempt this action again.`,
+            });
+
+            hasCurrentTurnBeenRejected = true;
+            continue; // رفتن به ابزار بعدی دور جاری برای ست کردن استاتوس خطا
+          }
+        }
+
+        // ۳. در صورت تایید یا عمومی بودن ابزار، روند اجرای فیزیکی طی می‌شود
         let toolResult = "";
-
-        // اجرای همه ابزارها (چه فایل، چه وب‌سرچ واقعی) از روی مپ رزولور
         if (TOOLS_RESOLVER[toolName]) {
           const executeFn = TOOLS_RESOLVER[toolName];
           toolResult = await executeFn(parsedArgs);
 
-          // اگر ابزار سرچ بود، خروجی بزرگ است؛ برای شلوغ نشدن ترمینال خلاصه لاگ می‌اندازیم
           if (toolName === "webSearch") {
             console.log(
               `📥 [Tool Output]: Successfully fetched live web results.`,
@@ -118,7 +172,6 @@ async function askAgent(userInput: string) {
             console.log(`📥 [Tool Output]: ${toolResult}`);
           }
 
-          // بازگرداندن دیتای واقعی اینترنت به کانتکست مدل
           messages.push({
             role: "tool",
             tool_call_id: tc.id,
@@ -154,5 +207,5 @@ function promptUser() {
   });
 }
 
-console.log("🚀 Agent with Web Search and Context Management is live!");
+console.log("🚀 Integrated Production-Grade Agent Loop is active!");
 promptUser();
