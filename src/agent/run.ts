@@ -1,28 +1,59 @@
 import { ALL_TOOLS_SCHEMA, TOOLS_RESOLVER } from "./tools/index.js";
 import { SYSTEM_PROMPT } from "./system/prompt.js";
+import {
+  estimateMessagesTokens,
+  MODEL_LIMITS,
+  isOverThreshold,
+  calculateUsagePercentage,
+  compactConversation,
+} from "./context/index.js";
 import readline from "readline";
 import "dotenv/config";
 
-// راه اندازی اینترفیس خواندن ورودی از ترمینال مک
 const rl = readline.createInterface({
   input: process.stdin,
   output: process.stdout,
 });
 
-// کانتکست چت زنده ایجنت
-const messages: any[] = [{ role: "system", content: SYSTEM_PROMPT }];
+const MODEL_NAME = "openai/gpt-4o-mini";
+const modelLimit = MODEL_LIMITS[MODEL_NAME];
+
+// شروع کانتکست پیام‌ها
+let messages: any[] = [{ role: "system", content: SYSTEM_PROMPT }];
+
+/**
+ * نمایش گزارش دقیق وضعیت توکن‌های کانتکست در ترمینال
+ */
+function reportTokenUsage() {
+  const currentTokens = estimateMessagesTokens(messages);
+  const percentage = calculateUsagePercentage(
+    currentTokens,
+    modelLimit.contextWindow,
+  );
+
+  console.log(
+    `\n📊 [Context Monitor] Est. Tokens: ${currentTokens} / ${modelLimit.contextWindow} (${percentage.toFixed(2)}%)`,
+  );
+}
 
 async function askAgent(userInput: string) {
   messages.push({ role: "user", content: userInput });
+
+  // 🔥 گام اصلی مدیریت کانتکست: چک کردن حد آستانه قبل از ارسال درخواست
+  const currentTokens = estimateMessagesTokens(messages);
+  if (isOverThreshold(currentTokens, modelLimit.contextWindow)) {
+    // بازآرایی آرایه پیام‌ها با کانتکست فشرده شده
+    messages = await compactConversation(messages);
+  }
 
   let iterations = 0;
   const maxIterations = 8;
 
   while (iterations < maxIterations) {
     iterations++;
+    reportTokenUsage();
 
     try {
-      // ارسال مستقیم پکت استاندارد به OpenRouter Gateway
       const response = await fetch(
         "https://openrouter.ai/api/v1/chat/completions",
         {
@@ -31,12 +62,12 @@ async function askAgent(userInput: string) {
             Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
             "Content-Type": "application/json",
             "HTTP-Referer": "https://localhost:3000",
-            "X-Title": "AI Agents Masterclass Real FS",
+            "X-Title": "AI Agents Masterclass Context & Search",
           },
           body: JSON.stringify({
-            model: "openai/gpt-4o-mini",
+            model: MODEL_NAME,
             messages: messages,
-            tools: ALL_TOOLS_SCHEMA, // استفاده از اسکیمای جدید
+            tools: ALL_TOOLS_SCHEMA,
             tool_choice: "auto",
           }),
         },
@@ -49,51 +80,60 @@ async function askAgent(userInput: string) {
       const json: any = await response.json();
       const message = json.choices[0].message;
 
-      // ذخیره پاسخ دستیار در کانتکست
       messages.push(message);
 
-      // اگر مدل پاسخ متنی داشت، چاپش می‌کنیم
       if (message.content) {
         console.log(`\n🤖 Agent: ${message.content}`);
       }
 
-      // بررسی درخواست اجرای ابزار واقعی از سمت مدل
       const toolCalls = message.tool_calls;
       if (!toolCalls || toolCalls.length === 0) {
-        break; // اگر ابزاری نخواست، لوپ متوقف شده و منتظر پیام بعدی کاربر می‌ماند
+        break;
       }
 
-      // اجرای دانه به دانه ابزارهای واقعی روی هارد دیسک
       for (const tc of toolCalls) {
         const toolName = tc.function.name;
-        let parsedArgs = {};
+        let parsedArgs: any = {};
         try {
           parsedArgs = JSON.parse(tc.function.arguments);
         } catch (e) {}
 
         console.log(
-          `\n⚙️  [Executing Real Tool] -> ${toolName}(${JSON.stringify(parsedArgs)})`,
+          `\n⚙️  [Tool Call Request] -> ${toolName}(${JSON.stringify(parsedArgs)})`,
         );
 
-        // پیدا کردن تابع فیزیکی متناظر و اجرای آن روی دیسک
-        const executeFn = TOOLS_RESOLVER[toolName];
         let toolResult = "";
 
-        if (executeFn) {
+        // اجرای همه ابزارها (چه فایل، چه وب‌سرچ واقعی) از روی مپ رزولور
+        if (TOOLS_RESOLVER[toolName]) {
+          const executeFn = TOOLS_RESOLVER[toolName];
           toolResult = await executeFn(parsedArgs);
+
+          // اگر ابزار سرچ بود، خروجی بزرگ است؛ برای شلوغ نشدن ترمینال خلاصه لاگ می‌اندازیم
+          if (toolName === "webSearch") {
+            console.log(
+              `📥 [Tool Output]: Successfully fetched live web results.`,
+            );
+          } else {
+            console.log(`📥 [Tool Output]: ${toolResult}`);
+          }
+
+          // بازگرداندن دیتای واقعی اینترنت به کانتکست مدل
+          messages.push({
+            role: "tool",
+            tool_call_id: tc.id,
+            name: toolName,
+            content: toolResult,
+          });
         } else {
-          toolResult = `Error: Tool ${toolName} is not registered in resolver.`;
+          toolResult = `Error: Tool ${toolName} is not registered.`;
+          messages.push({
+            role: "tool",
+            tool_call_id: tc.id,
+            name: toolName,
+            content: toolResult,
+          });
         }
-
-        console.log(`📥 [Tool Output]: ${toolResult}`);
-
-        // بازگرداندن نتیجه فیزیکی هارد دیسک به کانتکست مدل برای دور بعدی
-        messages.push({
-          role: "tool",
-          tool_call_id: tc.id,
-          name: toolName,
-          content: toolResult,
-        });
       }
     } catch (error: any) {
       console.error("\n❌ Loop Execution Error:", error.message);
@@ -101,7 +141,6 @@ async function askAgent(userInput: string) {
     }
   }
 
-  // فرخوان دور بعدی گفتگو در ترمینال
   promptUser();
 }
 
@@ -115,6 +154,5 @@ function promptUser() {
   });
 }
 
-// استارت چت زنده
-console.log("🚀 Real File-System Agent is live! Type 'exit' to quit.");
+console.log("🚀 Agent with Web Search and Context Management is live!");
 promptUser();

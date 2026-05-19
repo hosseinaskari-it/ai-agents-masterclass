@@ -1,26 +1,39 @@
-import { allTools as tools } from "./index.js";
+import { TOOLS_RESOLVER } from "./index.js";
 
-export type ToolName = keyof typeof tools;
+interface ExecuteToolArgs {
+  toolName: string;
+  arguments: string | Record<string, any>;
+}
 
-export async function executeTool(
-  name: string,
-  args: Record<string, unknown>,
-): Promise<string> {
-  const tool = (tools as any)[name];
+/**
+ * مجری بومی ابزارها برای استفاده در بخش ارزیابی یا لوپ‌های داخلی
+ */
+export async function executeTool({
+  toolName,
+  arguments: toolArgs,
+}: ExecuteToolArgs): Promise<string> {
+  // پیدا کردن تابع واقعی از روی مپ رزولور جدیدمان
+  const executeFn = TOOLS_RESOLVER[toolName];
 
-  if (!tool) {
-    return `Unknown tool: ${name}`;
+  if (!executeFn) {
+    return `Error: Tool "${toolName}" is not registered in the system.`;
   }
 
-  const execute = tool.execute;
-  if (!execute) {
-    return `Provider tool ${name} - executed by model provider`;
+  try {
+    // پارس کردن آرگومان‌ها در صورتی که به صورت رشته فرستاده شده باشند
+    let parsedArgs = toolArgs;
+    if (typeof toolArgs === "string") {
+      try {
+        parsedArgs = JSON.parse(toolArgs);
+      } catch (e) {
+        return `Error: Invalid JSON arguments provided for tool "${toolName}"`;
+      }
+    }
+
+    // اجرای تابع فیزیکی و بازگرداندن نتیجه
+    const result = await executeFn(parsedArgs);
+    return String(result);
+  } catch (error: any) {
+    return `Error executing tool "${toolName}": ${error.message}`;
   }
-
-  const result = await execute(args as any, {
-    toolCallId: "local-call",
-    messages: [],
-  });
-
-  return String(result);
 }
